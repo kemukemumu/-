@@ -1,0 +1,1791 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>英単語フラッシュ（セットシャッフル対応）</title>
+
+  <style>
+    body{
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background:#0f1221; color:#fff; margin:0; height:100vh;
+      display:grid; place-items:center;
+    }
+    .card{
+      width:min(820px, 94vw);
+      background:#171a2b; border:1px solid #2b2f4a;
+      border-radius:18px; padding:28px; box-shadow:0 10px 30px rgba(0,0,0,.35);
+      text-align:center;
+    }
+    .word{
+      font-size: clamp(32px, 6vw, 56px);
+      font-weight: 800; letter-spacing: .03em;
+      margin: 12px 0 6px;
+      min-height: 1.4em;
+    }
+    .meaning{
+      font-size: clamp(18px, 3.5vw, 26px);
+      opacity:.9; margin-bottom: 12px;
+      min-height: 2.2em;
+    }
+    #sub{
+      min-height: 1.6em;
+      opacity:.7;
+    }
+    .meta{
+      font-size:14px; opacity:.7; margin-bottom:10px;
+    }
+
+    /* 品詞ボタン */
+    .posbar{
+      display:flex; flex-wrap:wrap; gap:8px; justify-content:center;
+      margin: 6px 0 14px;
+    }
+    .posbtn{
+      background:#11152a; color:#cfe3ff; border:1px solid #2e345b;
+      border-radius:999px; padding:6px 12px; font-size:13px; cursor:pointer;
+      user-select:none;
+    }
+    .posbtn.active{
+      background:#2a315a; border-color:#5862a8; color:#fff; font-weight:800;
+    }
+
+    .legend{
+      display:flex; gap:10px; justify-content:center; flex-wrap:wrap;
+      font-size:12px; opacity:.75; margin-top:6px;
+    }
+    .tag{ padding:2px 8px; border:1px solid #2e345b; border-radius:999px; }
+
+    /* コントロール群 */
+    .controls{
+      display:flex; flex-wrap:wrap; gap:10px; justify-content:center; margin-top:12px;
+    }
+    button, input, select{
+      background:#222643; color:#fff; border:1px solid #3b4168;
+      border-radius:10px; padding:10px 14px; font-size:15px;
+    }
+    button{ cursor:pointer; font-weight:700; }
+    button:hover{ filter: brightness(1.1); }
+
+    textarea{
+      width:100%; height:160px; margin-top:12px; resize:vertical;
+      background:#0f1221; color:#cfe3ff; border:1px dashed #3b4168;
+      border-radius:12px; padding:10px; font-size:14px;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="card">
+    <div class="meta" id="status">Stopped</div>
+
+    <!-- 品詞フィルタ -->
+    <div class="posbar">
+      <div class="posbtn active" data-pos="all">All</div>
+      <div class="posbtn" data-pos="noun">Noun</div>
+      <div class="posbtn" data-pos="verb">Verb</div>
+      <div class="posbtn" data-pos="adj">Adj</div>
+      <div class="posbtn" data-pos="adv">Adv</div>
+      <div class="posbtn" data-pos="other">Other</div>
+    </div>
+
+    <div class="legend">
+      <div class="tag">noun=名詞</div>
+      <div class="tag">verb=動詞</div>
+      <div class="tag">adj=形容詞</div>
+      <div class="tag">adv=副詞</div>
+      <div class="tag">other=その他</div>
+    </div>
+
+    <div class="word" id="display">Press Start</div>
+    <div class="meaning" id="sub"></div>
+
+    <!-- コントロールボタン -->
+    <div class="controls">
+      <button id="startBtn">Start</button>
+      <button id="pauseBtn">Pause</button>
+      <button id="nextBtn">Next</button>
+      <button id="resetBtn">Reset</button>
+
+      <div>
+        <label style="font-size:12px">Interval(ms)</label><br>
+        <input id="intervalInput" type="number" min="200" step="100" value="1000" />
+      </div>
+
+      <div>
+        <label style="font-size:12px">Order</label><br>
+        <select id="orderSelect">
+          <option value="inorder">In order</option>
+          <option value="shuffle">Shuffle (Safe)</option>
+          <option value="random">Random (Safe)</option>
+        </select>
+      </div>
+
+      <div>
+        <label style="font-size:12px">Mode</label><br>
+        <select id="modeSelect">
+          <option value="flip">Word ↔ Meaning</option>
+          <option value="wordonly">Word only</option>
+          <option value="meaningonly">Meaning only</option>
+        </select>
+      </div>
+    </div>
+
+    <div style="text-align:left; margin-top:16px;">
+      <div style="font-size:12px">
+        単語リスト（word<TAB>meaning<TAB>pos）
+      </div>
+      <textarea id="listArea"></textarea>
+      <div class="controls" style="justify-content:flex-end;">
+        <button id="loadBtn">Load list</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+
+  /* -------------------------------------------
+     ▼ pairs：ここにこんたくんの単語が全部入る！
+     [word, meaning, pos]
+  ------------------------------------------- */
+  let pairs = [
+    ["hello","こんにちは","other"],
+    ["hi","やあ","other"],
+    ["bye","さようなら","other"],
+    ["thanks","ありがとう","other"],
+    ["sorry","ごめん","other"],
+    ["need","必要とする","verb"],
+    ["water","水","noun"],
+    ["run","走る","verb"],
+    ["big","大きい","adj"],
+["eat","食べる","verb"],
+["drink","飲む","verb"],
+["cook","料理する","verb"],
+["bake","焼く","verb"],
+["cut","切る","verb"],
+["open","開ける","verb"],
+["close","閉める","verb"],
+["turn on","つける","verb"],
+["turn off","消す","verb"],
+["start","始める","verb"],
+
+["finish","終える","verb"],
+["begin","開始する","verb"],
+["stop","止める","verb"],
+["wait","待つ","verb"],
+["go","行く","verb"],
+["come","来る","verb"],
+["leave","去る","verb"],
+["arrive","到着する","verb"],
+["return","戻る","verb"],
+["walk","歩く","verb"],
+
+["run","走る","verb"],
+["jump","跳ぶ","verb"],
+["sit","座る","verb"],
+["stand","立つ","verb"],
+["sleep","眠る","verb"],
+["wake up","目を覚ます","verb"],
+["rest","休む","verb"],
+["work","働く","verb"],
+["study","勉強する","verb"],
+["learn","学ぶ","verb"],
+
+["teach","教える","verb"],
+["read","読む","verb"],
+["write","書く","verb"],
+["listen","聞く","verb"],
+["hear","聞こえる","verb"],
+["speak","話す","verb"],
+["talk","話す","verb"],
+["say","言う","verb"],
+["tell","伝える","verb"],
+["ask","尋ねる","verb"],
+
+["answer","答える","verb"],
+["think","考える","verb"],
+["know","知っている","verb"],
+["understand","理解する","verb"],
+["remember","覚える","verb"],
+["forget","忘れる","verb"],
+["meet","会う","verb"],
+["call","電話する","verb"],
+["text","メッセージする","verb"],
+["send","送る","verb"],
+
+["receive","受け取る","verb"],
+["give","与える","verb"],
+["take","取る","verb"],
+["bring","持ってくる","verb"],
+["carry","運ぶ","verb"],
+["buy","買う","verb"],
+["sell","売る","verb"],
+["pay","払う","verb"],
+["spend","使う(時間/お金)","verb"],
+["save","貯める/救う","verb"],
+
+["choose","選ぶ","verb"],
+["decide","決める","verb"],
+["try","試す","verb"],
+["use","使う","verb"],
+["make","作る","verb"],
+["build","建てる/作る","verb"],
+["fix","直す","verb"],
+["break","壊す","verb"],
+["clean","掃除する","verb"],
+["wash","洗う","verb"],
+
+["dry","乾かす","verb"],
+["wear","着る","verb"],
+["put on","着る(身に付ける)","verb"],
+["take off","脱ぐ","verb"],
+["hold","持つ/抱く","verb"],
+["drop","落とす","verb"],
+["push","押す","verb"],
+["pull","引く","verb"],
+["move","動く/動かす","verb"],
+["change","変える/変わる","verb"],
+
+["help","助ける","verb"],
+["show","見せる","verb"],
+["look","見る","verb"],
+["watch","見る(注視)","verb"],
+["see","見る/会う","verb"],
+["find","見つける","verb"],
+["lose","失う/負ける","verb"],
+["love","愛する","verb"],
+["like","好き","verb"],
+["hate","嫌う","verb"],
+
+["hope","望む","verb"],
+["need","必要とする","verb"],
+["want","欲しい","verb"],
+["feel","感じる","verb"],
+["enjoy","楽しむ","verb"],
+["play","遊ぶ/演奏する","verb"],
+["travel","旅行する","verb"],
+["drive","運転する","verb"],
+["ride","乗る","verb"],
+["visit","訪れる","verb"],
+
+["small","小さい","adj"],
+["long","長い","adj"],
+["short","短い","adj"],
+["high","高い","adj"],
+["low","低い","adj"],
+["heavy","重い","adj"],
+["light","軽い","adj"],
+["fast","速い","adj"],
+["slow","遅い","adj"],
+
+["new","新しい","adj"],
+["old","古い","adj"],
+["young","若い","adj"],
+["strong","強い","adj"],
+["weak","弱い","adj"],
+["rich","裕福な","adj"],
+["poor","貧しい","adj"],
+["clean","清潔な","adj"],
+["dirty","汚い","adj"],
+["busy","忙しい","adj"],
+
+["quiet","静かな","adj"],
+["noisy","うるさい","adj"],
+["happy","幸せな","adj"],
+["sad","悲しい","adj"],
+["angry","怒っている","adj"],
+["scared","怖がっている","adj"],
+["boring","退屈な","adj"],
+["fun","楽しい","adj"],
+["funny","面白い","adj"],
+["serious","真剣な","adj"],
+
+["beautiful","美しい","adj"],
+["pretty","かわいい","adj"],
+["handsome","ハンサムな","adj"],
+["ugly","醜い","adj"],
+["cute","かわいらしい","adj"],
+["nice","良い","adj"],
+["great","すごい","adj"],
+["awesome","最高の","adj"],
+["cool","かっこいい","adj"],
+["wonderful","すばらしい","adj"],
+
+["hot","暑い","adj"],
+["cold","寒い","adj"],
+["warm","暖かい","adj"],
+["cool","涼しい","adj"],
+["bright","明るい","adj"],
+["dark","暗い","adj"],
+["easy","簡単な","adj"],
+["difficult","難しい","adj"],
+["simple","単純な","adj"],
+["complex","複雑な","adj"],
+
+["expensive","高価な","adj"],
+["cheap","安い","adj"],
+["important","重要な","adj"],
+["necessary","必要な","adj"],
+["possible","可能な","adj"],
+["impossible","不可能な","adj"],
+["different","違う","adj"],
+["same","同じ","adj"],
+["true","本当の","adj"],
+["false","偽の","adj"],
+
+["quick","素早い","adj"],
+["slow","ゆっくりした","adj"],
+["early","早い","adj"],
+["late","遅い","adj"],
+["ready","準備できている","adj"],
+["tired","疲れた","adj"],
+["hungry","お腹がすいた","adj"],
+["thirsty","喉が渇いた","adj"],
+["full","満腹の","adj"],
+["empty","空の","adj"],
+
+["safe","安全な","adj"],
+["dangerous","危険な","adj"],
+["healthy","健康的な","adj"],
+["sick","病気の","adj"],
+["busy","忙しい","adj"],
+["free","暇な","adj"],
+["famous","有名な","adj"],
+["unknown","無名の","adj"],
+["popular","人気の","adj"],
+["unpopular","不人気の","adj"],
+
+["kind","親切な","adj"],
+["friendly","フレンドリーな","adj"],
+["polite","礼儀正しい","adj"],
+["rude","無礼な","adj"],
+["honest","正直な","adj"],
+["dishonest","不誠実な","adj"],
+["creative","創造的な","adj"],
+["active","活動的な","adj"],
+["lazy","怠惰な","adj"],
+["quiet","静かな","adj"],
+
+["wide","広い","adj"],
+["narrow","狭い","adj"],
+["deep","深い","adj"],
+["shallow","浅い","adj"],
+["thick","厚い","adj"],
+["thin","薄い","adj"],
+["strong","強い","adj"],
+["weak","弱い","adj"],
+["fresh","新鮮な","adj"],
+["dry","乾いた","adj"],
+
+["apple","りんご","noun"],
+["banana","バナナ","noun"],
+["orange","オレンジ","noun"],
+["grape","ぶどう","noun"],
+["melon","メロン","noun"],
+["strawberry","いちご","noun"],
+["peach","もも","noun"],
+["lemon","レモン","noun"],
+["pineapple","パイナップル","noun"],
+["watermelon","スイカ","noun"],
+
+["dog","犬","noun"],
+["cat","猫","noun"],
+["bird","鳥","noun"],
+["fish","魚","noun"],
+["cow","牛","noun"],
+["horse","馬","noun"],
+["sheep","羊","noun"],
+["pig","豚","noun"],
+["mouse","ネズミ","noun"],
+["rabbit","ウサギ","noun"],
+
+["table","テーブル","noun"],
+["chair","いす","noun"],
+["desk","机","noun"],
+["window","窓","noun"],
+["door","ドア","noun"],
+["floor","床","noun"],
+["ceiling","天井","noun"],
+["wall","壁","noun"],
+["kitchen","キッチン","noun"],
+["bathroom","バスルーム","noun"],
+
+["city","都市","noun"],
+["town","町","noun"],
+["village","村","noun"],
+["country","国","noun"],
+["river","川","noun"],
+["mountain","山","noun"],
+["forest","森","noun"],
+["sea","海","noun"],
+["island","島","noun"],
+["lake","湖","noun"],
+
+["family","家族","noun"],
+["friend","友達","noun"],
+["teacher","先生","noun"],
+["student","学生","noun"],
+["child","子ども","noun"],
+["adult","大人","noun"],
+["man","男性","noun"],
+["woman","女性","noun"],
+["baby","赤ちゃん","noun"],
+["group","集団","noun"],
+
+["computer","コンピューター","noun"],
+["keyboard","キーボード","noun"],
+["mouse","マウス","noun"],
+["monitor","モニター","noun"],
+["phone","スマホ","noun"],
+["camera","カメラ","noun"],
+["tv","テレビ","noun"],
+["radio","ラジオ","noun"],
+["clock","時計","noun"],
+["lamp","ランプ","noun"],
+
+["book","本","noun"],
+["pen","ペン","noun"],
+["paper","紙","noun"],
+["notebook","ノート","noun"],
+["bag","バッグ","noun"],
+["wallet","財布","noun"],
+["key","鍵","noun"],
+["ticket","チケット","noun"],
+["card","カード","noun"],
+["money","お金","noun"],
+
+["restaurant","レストラン","noun"],
+["store","店","noun"],
+["market","市場","noun"],
+["hotel","ホテル","noun"],
+["hospital","病院","noun"],
+["school","学校","noun"],
+["station","駅","noun"],
+["airport","空港","noun"],
+["bus stop","バス停","noun"],
+["office","オフィス","noun"],
+
+["breakfast","朝食","noun"],
+["lunch","昼食","noun"],
+["dinner","夕食","noun"],
+["snack","おやつ","noun"],
+["water","水","noun"],
+["juice","ジュース","noun"],
+["soup","スープ","noun"],
+["meat","肉","noun"],
+["fish","魚","noun"],
+["salad","サラダ","noun"],
+
+["weather","天気","noun"],
+["rain","雨","noun"],
+["snow","雪","noun"],
+["wind","風","noun"],
+["cloud","雲","noun"],
+["sun","太陽","noun"],
+["sky","空","noun"],
+["storm","嵐","noun"],
+["temperature","気温","noun"],
+["season","季節","noun"],
+
+["hello","こんにちは","other"],
+["hi","やあ","other"],
+["bye","さようなら","other"],
+["thanks","ありがとう","other"],
+["thank you","ありがとう","other"],
+["sorry","ごめん","other"],
+["yes","はい","other"],
+["no","いいえ","other"],
+["please","お願いします","other"],
+["maybe","たぶん","adv"],
+["really","本当に","adv"],
+["sure","もちろん","other"],
+["right","正しい","adj"],
+["wrong","間違っている","adj"],
+["good","良い","adj"],
+["bad","悪い","adj"],
+["nice","素敵な","adj"],
+["great","すごい","adj"],
+["awesome","最高","adj"],
+["cool","かっこいい","adj"],
+["hot","暑い","adj"],
+["cold","寒い","adj"],
+["warm","暖かい","adj"],
+["hungry","お腹がすいた","adj"],
+["thirsty","のどが渇いた","adj"],
+["tired","疲れた","adj"],
+["busy","忙しい","adj"],
+["free","暇な","adj"],
+["early","早い","adj"],
+["late","遅い","adj"],
+["today","今日","noun"],
+["tomorrow","明日","noun"],
+["yesterday","昨日","noun"],
+["morning","朝","noun"],
+["afternoon","午後","noun"],
+["evening","夕方","noun"],
+["night","夜","noun"],
+["week","週","noun"],
+["month","月","noun"],
+["year","年","noun"],
+["time","時間","noun"],
+["place","場所","noun"],
+["home","家","noun"],
+["room","部屋","noun"],
+["bed","ベッド","noun"],
+["phone","電話","noun"],
+["bag","カバン","noun"],
+["water","水","noun"],
+["food","食べ物","noun"],
+["coffee","コーヒー","noun"],
+["tea","お茶","noun"],
+["rice","ご飯","noun"],
+["bread","パン","noun"],
+["car","車","noun"],
+["train","電車","noun"],
+["bus","バス","noun"],
+["walk","歩く","verb"],
+["run","走る","verb"],
+["sit","座る","verb"],
+["stand","立つ","verb"],
+["go","行く","verb"],
+["come","来る","verb"],
+["take","取る","verb"],
+["get","得る","verb"],
+["use","使う","verb"],
+["make","作る","verb"],
+["need","必要とする","verb"],
+["want","欲しい","verb"],
+["like","好き","verb"],
+["love","愛する","verb"],
+["see","見る","verb"],
+["look","見る（視線を向ける）","verb"],
+["watch","見る（じっと）","verb"],
+["hear","聞こえる","verb"],
+["listen","聞く","verb"],
+["say","言う","verb"],
+["talk","話す","verb"],
+["speak","話す（言語を使う）","verb"],
+["wait","待つ","verb"],
+["help","助ける","verb"],
+["open","開ける","verb"],
+["close","閉める","verb"],
+["stop","止める","verb"],
+["start","始める","verb"],
+["finish","終える","verb"],
+["clean","掃除する","verb"],
+["wash","洗う","verb"],
+["buy","買う","verb"],
+["pay","払う","verb"],
+["live","住む","verb"],
+["work","働く","verb"],
+["study","勉強する","verb"],
+["learn","学ぶ","verb"],
+["remember","覚える","verb"],
+["forget","忘れる","verb"],
+["very","とても","adv"],
+["really","本当に","adv"],
+["quite","かなり","adv"],
+["almost","ほとんど","adv"],
+["nearly","ほぼ","adv"],
+["barely","ほとんど～ない","adv"],
+["hardly","ほとんど～ない","adv"],
+["extremely","極めて","adv"],
+["fairly","まずまず","adv"],
+["totally","完全に","adv"],
+
+["quickly","素早く","adv"],
+["slowly","ゆっくり","adv"],
+["easily","簡単に","adv"],
+["carefully","注意深く","adv"],
+["quietly","静かに","adv"],
+["loudly","大声で","adv"],
+["softly","優しく","adv"],
+["suddenly","突然","adv"],
+["gradually","徐々に","adv"],
+["finally","ついに","adv"],
+
+["now","今","adv"],
+["then","そのとき","adv"],
+["soon","すぐに","adv"],
+["later","後で","adv"],
+["early","早く","adv"],
+["late","遅く","adv"],
+["already","すでに","adv"],
+["still","まだ","adv"],
+["yet","まだ（否定）","adv"],
+["always","いつも","adv"],
+
+["usually","たいてい","adv"],
+["often","よく","adv"],
+["sometimes","ときどき","adv"],
+["rarely","めったに～ない","adv"],
+["never","決して～ない","adv"],
+["frequently","頻繁に","adv"],
+["daily","毎日","adv"],
+["weekly","毎週","adv"],
+["once","一度","adv"],
+["twice","二度","adv"],
+
+["here","ここで","adv"],
+["there","そこで","adv"],
+["everywhere","どこでも","adv"],
+["somewhere","どこかで","adv"],
+["anywhere","どこでも/どこかで","adv"],
+["home","家に","adv"],
+["outside","外で","adv"],
+["inside","中で","adv"],
+["upstairs","上の階へ","adv"],
+["downstairs","下の階へ","adv"],
+
+["again","再び","adv"],
+["together","一緒に","adv"],
+["alone","一人で","adv"],
+["apart","離れて","adv"],
+["especially","特に","adv"],
+["mostly","主に","adv"],
+["mainly","主に","adv"],
+["exactly","正確に","adv"],
+["almost","ほぼ","adv"],
+["roughly","ざっと","adv"],
+
+["maybe","たぶん","adv"],
+["perhaps","もしかすると","adv"],
+["probably","おそらく","adv"],
+["certainly","確かに","adv"],
+["definitely","間違いなく","adv"],
+["surely","きっと","adv"],
+["possibly","場合によっては","adv"],
+["clearly","明確に","adv"],
+["simply","単純に","adv"],
+["honestly","正直に","adv"],
+
+["naturally","自然に","adv"],
+["luckily","幸運にも","adv"],
+["unfortunately","残念ながら","adv"],
+["finally","ようやく","adv"],
+["eventually","最終的に","adv"],
+["basically","基本的に","adv"],
+["generally","一般的に","adv"],
+["rarely","めったに〜ない","adv"],
+["highly","非常に","adv"],
+["deeply","深く","adv"],
+
+["almost","ほぼ","adv"],
+["nearly","ほとんど","adv"],
+["strongly","強く","adv"],
+["seriously","まじめに","adv"],
+["politely","丁寧に","adv"],
+["rudely","失礼に","adv"],
+["carelessly","不注意に","adv"],
+["sharply","鋭く/急激に","adv"],
+["brightly","明るく","adv"],
+["badly","ひどく","adv"],
+
+["forward","前へ","adv"],
+["backward","後ろへ","adv"],
+["up","上へ","adv"],
+["down","下へ","adv"],
+["away","離れて","adv"],
+["around","周りに","adv"],
+["near","近くに","adv"],
+["far","遠くに","adv"],
+["abroad","海外で","adv"],
+["indoors","屋内で","adv"],
+["I see","なるほど","other"],
+["I know","知ってるよ","other"],
+["I guess","たぶんね","other"],
+["I think so","そう思う","other"],
+["I hope so","そうだといいな","other"],
+["I don’t know","わからない","other"],
+["I’m not sure","よくわからない","other"],
+["I got it","了解！","other"],
+["I knew it","やっぱりね","other"],
+["I love it","それ大好き","other"],
+
+["sounds good","いいね","other"],
+["sounds great","最高","other"],
+["sounds fun","楽しそう","other"],
+["sounds interesting","面白そう","other"],
+["sounds bad","微妙だね","other"],
+["makes sense","納得","other"],
+["not really","そうでもない","other"],
+["not sure","よくわからない","other"],
+["no way","ありえない","other"],
+["no problem","問題ないよ","other"],
+
+["that’s right","その通り","other"],
+["that’s wrong","違うよ","other"],
+["that’s true","本当だね","other"],
+["that’s nice","いいね","other"],
+["that’s enough","十分だよ","other"],
+["that’s funny","面白いね","other"],
+["that’s crazy","やばいね","other"],
+["that’s why","だからだよ","other"],
+["that’s all","以上だよ","other"],
+["that’s it","以上 / それだけ","other"],
+
+["here you go","はいどうぞ","other"],
+["there you go","そうそう、その通り","other"],
+["come on","ちょっと！/おいで","other"],
+["hold on","ちょっと待って","other"],
+["hang on","待ってね","other"],
+["go ahead","どうぞ","other"],
+["after you","お先にどうぞ","other"],
+["take care","気をつけてね","other"],
+["bless you","お大事に（くしゃみ後）","other"],
+["excuse me","すみません","other"],
+
+["thank you","ありがとう","other"],
+["thanks","ありがとう","other"],
+["you’re welcome","どういたしまして","other"],
+["my bad","ごめん！","other"],
+["I’m sorry","ごめんなさい","other"],
+["all good","大丈夫だよ","other"],
+["it’s fine","問題ないよ","other"],
+["don’t worry","気にしないで","other"],
+["no worries","大丈夫だよ","other"],
+["what’s up","調子どう？","other"],
+
+["see you","またね","other"],
+["see you soon","またすぐね","other"],
+["see you later","また後で","other"],
+["good luck","頑張って","other"],
+["have fun","楽しんで","other"],
+["take it easy","気楽にね","other"],
+["hold tight","しっかりして","other"],
+["calm down","落ち着いて","other"],
+["cheer up","元気出して","other"],
+["wake up","起きて","other"],
+
+["wait a minute","ちょっと待って","other"],
+["just a sec","ちょっとだけ","other"],
+["here we go","よし行くよ","other"],
+["there we go","よしできた","other"],
+["let’s go","行こう！","other"],
+["let’s do it","やろう！","other"],
+["let me see","えーっとね","other"],
+["let me think","考えさせて","other"],
+["let me know","教えてね","other"],
+["let me try","やってみる","other"],
+
+["I’m home","ただいま","other"],
+["I’m back","戻ったよ","other"],
+["I’m ready","準備できた","other"],
+["I’m done","終わったよ","other"],
+["I’m coming","今行く","other"],
+["I’m leaving","出るね","other"],
+["I’m busy","忙しいよ","other"],
+["I’m tired","疲れた","other"],
+["I’m bored","暇だよ","other"],
+["I’m excited","ワクワクしてる","other"],
+
+["just kidding","冗談だよ","other"],
+["just saying","言ってみただけ","other"],
+["just in case","念のため","other"],
+["for sure","もちろん","other"],
+["for real","マジで？","other"],
+["no doubt","間違いない","other"],
+["guess what","ねえ聞いて！","other"],
+["you know","あのね / でさ","other"],
+["right now","今すぐ","other"],
+["right away","すぐに","other"],
+["actor","俳優","noun"],
+["author","著者","noun"],
+["boss","上司","noun"],
+["customer","顧客","noun"],
+["engineer","エンジニア","noun"],
+["driver","運転手","noun"],
+["neighbor","隣人","noun"],
+["passenger","乗客","noun"],
+["visitor","訪問者","noun"],
+["stranger","見知らぬ人","noun"],
+
+["idea","アイデア","noun"],
+["fact","事実","noun"],
+["plan","計画","noun"],
+["dream","夢","noun"],
+["truth","真実","noun"],
+["chance","機会","noun"],
+["choice","選択","noun"],
+["reason","理由","noun"],
+["goal","目標","noun"],
+["rule","規則","noun"],
+
+["air","空気","noun"],
+["fire","火","noun"],
+["earth","大地","noun"],
+["sky","空","noun"],
+["beach","砂浜","noun"],
+["desert","砂漠","noun"],
+["valley","谷","noun"],
+["ocean","大洋","noun"],
+["riverbank","川岸","noun"],
+["grass","草","noun"],
+
+["medicine","薬","noun"],
+["doctor","医者","noun"],
+["nurse","看護師","noun"],
+["patient","患者","noun"],
+["health","健康","noun"],
+["disease","病気","noun"],
+["hospital","病院","noun"],
+["clinic","診療所","noun"],
+["bandage","包帯","noun"],
+["exercise","運動","noun"],
+
+["computer","パソコン","noun"],
+["server","サーバー","noun"],
+["program","プログラム","noun"],
+["battery","電池","noun"],
+["screen","画面","noun"],
+["speaker","スピーカー","noun"],
+["charger","充電器","noun"],
+["router","ルーター","noun"],
+["keyboard","キーボード","noun"],
+["folder","フォルダー","noun"],
+
+["shirt","シャツ","noun"],
+["pants","ズボン","noun"],
+["jacket","ジャケット","noun"],
+["shoes","靴","noun"],
+["hat","帽子","noun"],
+["gloves","手袋","noun"],
+["scarf","マフラー","noun"],
+["wallet","財布","noun"],
+["pocket","ポケット","noun"],
+["belt","ベルト","noun"],
+
+["fork","フォーク","noun"],
+["knife","ナイフ","noun"],
+["spoon","スプーン","noun"],
+["plate","皿","noun"],
+["bottle","瓶","noun"],
+["bowl","どんぶり","noun"],
+["napkin","ナプキン","noun"],
+["menu","メニュー","noun"],
+["receipt","レシート","noun"],
+["order","注文","noun"],
+
+["airport","空港","noun"],
+["bridge","橋","noun"],
+["road","道路","noun"],
+["traffic","交通","noun"],
+["map","地図","noun"],
+["ticket","切符","noun"],
+["luggage","荷物","noun"],
+["passport","パスポート","noun"],
+["guide","案内人","noun"],
+["tour","旅行/ツアー","noun"],
+
+["library","図書館","noun"],
+["classroom","教室","noun"],
+["student","学生","noun"],
+["teacher","教師","noun"],
+["subject","科目","noun"],
+["exam","試験","noun"],
+["score","点数","noun"],
+["notebook","ノート","noun"],
+["high school","高校","noun"],
+["college","大学","noun"],
+
+["energy","エネルギー","noun"],
+["material","材料","noun"],
+["research","研究","noun"],
+["experiment","実験","noun"],
+["machine","機械","noun"],
+["tool","道具","noun"],
+["project","プロジェクト","noun"],
+["data","データ","noun"],
+["level","レベル","noun"],
+["system","システム","noun"],
+["artist","芸術家","noun"],
+["musician","音楽家","noun"],
+["singer","歌手","noun"],
+["dancer","ダンサー","noun"],
+["painter","画家","noun"],
+["writer","作家","noun"],
+["poet","詩人","noun"],
+["chef","シェフ","noun"],
+["farmer","農家","noun"],
+["scientist","科学者","noun"],
+
+["manager","管理者","noun"],
+["leader","リーダー","noun"],
+["member","メンバー","noun"],
+["partner","相棒","noun"],
+["assistant","助手","noun"],
+["worker","労働者","noun"],
+["employee","従業員","noun"],
+["candidate","候補者","noun"],
+["owner","所有者","noun"],
+["creator","創作者","noun"],
+
+["advice","助言","noun"],
+["message","メッセージ","noun"],
+["story","物語","noun"],
+["memory","記憶","noun"],
+["experience","経験","noun"],
+["feeling","感情","noun"],
+["emotion","感情","noun"],
+["problem","問題","noun"],
+["solution","解決策","noun"],
+["purpose","目的","noun"],
+
+["edge","端","noun"],
+["corner","角","noun"],
+["surface","表面","noun"],
+["shape","形","noun"],
+["size","大きさ","noun"],
+["height","高さ","noun"],
+["weight","重さ","noun"],
+["distance","距離","noun"],
+["direction","方向","noun"],
+["speed","速度","noun"],
+
+["planet","惑星","noun"],
+["star","星","noun"],
+["galaxy","銀河","noun"],
+["universe","宇宙","noun"],
+["field","畑","noun"],
+["hill","丘","noun"],
+["cliff","崖","noun"],
+["wave","波","noun"],
+["stone","石","noun"],
+["leaf","葉","noun"],
+
+["energy","エネルギー","noun"],
+["power","力/電力","noun"],
+["force","力","noun"],
+["heat","熱","noun"],
+["light","光","noun"],
+["sound","音","noun"],
+["gravity","重力","noun"],
+["pressure","圧力","noun"],
+["chemical","化学物質","noun"],
+["atom","原子","noun"],
+
+["task","課題","noun"],
+["project","企画","noun"],
+["department","部門","noun"],
+["meeting","会議","noun"],
+["company","会社","noun"],
+["industry","産業","noun"],
+["market","市場","noun"],
+["service","サービス","noun"],
+["resource","資源","noun"],
+["product","製品","noun"],
+
+["airport","空港","noun"],
+["harbor","港","noun"],
+["station","駅","noun"],
+["line","路線","noun"],
+["platform","ホーム","noun"],
+["lane","車線","noun"],
+["border","国境","noun"],
+["entrance","入口","noun"],
+["exit","出口","noun"],
+["traffic light","信号機","noun"],
+
+["ingredient","材料","noun"],
+["recipe","レシピ","noun"],
+["kitchenware","調理器具","noun"],
+["pan","フライパン","noun"],
+["pot","鍋","noun"],
+["oven","オーブン","noun"],
+["flavor","味","noun"],
+["spice","スパイス","noun"],
+["salt","塩","noun"],
+["pepper","コショウ","noun"],
+
+["culture","文化","noun"],
+["tradition","伝統","noun"],
+["festival","祭り","noun"],
+["celebration","祝い事","noun"],
+["habit","習慣","noun"],
+["value","価値","noun"],
+["belief","信念","noun"],
+["language","言語","noun"],
+["religion","宗教","noun"],
+["history","歴史","noun"],
+["accept","受け入れる","verb"],
+["achieve","達成する","verb"],
+["add","追加する","verb"],
+["admire","賞賛する","verb"],
+["admit","認める","verb"],
+["afford","余裕がある","verb"],
+["agree","同意する","verb"],
+["allow","許す","verb"],
+["announce","発表する","verb"],
+["apologize","謝る","verb"],
+
+["apply","申し込む/適用する","verb"],
+["approach","近づく","verb"],
+["argue","議論する","verb"],
+["arrange","手配する","verb"],
+["arrive","到着する","verb"],
+["avoid","避ける","verb"],
+["balance","バランスを取る","verb"],
+["believe","信じる","verb"],
+["belong","属する","verb"],
+["borrow","借りる","verb"],
+
+["breathe","呼吸する","verb"],
+["build","建てる","verb"],
+["calculate","計算する","verb"],
+["care","気にかける","verb"],
+["celebrate","祝う","verb"],
+["change","変える/変わる","verb"],
+["check","確認する","verb"],
+["choose","選ぶ","verb"],
+["collect","集める","verb"],
+["compare","比較する","verb"],
+
+["complain","文句を言う","verb"],
+["complete","完了する","verb"],
+["connect","接続する","verb"],
+["continue","続ける","verb"],
+["control","制御する","verb"],
+["correct","訂正する","verb"],
+["count","数える","verb"],
+["create","作る","verb"],
+["cross","横断する","verb"],
+["decide","決める","verb"],
+
+["deliver","届ける","verb"],
+["depend","依存する","verb"],
+["design","設計する","verb"],
+["develop","開発する","verb"],
+["discover","発見する","verb"],
+["discuss","話し合う","verb"],
+["divide","分ける","verb"],
+["drive","運転する","verb"],
+["earn","稼ぐ","verb"],
+["encourage","励ます","verb"],
+["enjoy","楽しむ","verb"],
+["explain","説明する","verb"],
+["explore","探検する/詳しく調べる","verb"],
+["express","表現する","verb"],
+["fail","失敗する","verb"],
+["feed","餌を与える","verb"],
+["fight","戦う","verb"],
+["fill","満たす","verb"],
+["fix","直す","verb"],
+["focus","集中する","verb"],
+
+["follow","従う","verb"],
+["forgive","許す","verb"],
+["gather","集まる/集める","verb"],
+["handle","扱う","verb"],
+["hide","隠す","verb"],
+["hold","持つ","verb"],
+["improve","改善する","verb"],
+["increase","増やす","verb"],
+["influence","影響を与える","verb"],
+["inform","知らせる","verb"],
+
+["introduce","紹介する","verb"],
+["invite","招待する","verb"],
+["join","参加する","verb"],
+["judge","判断する","verb"],
+["kick","蹴る","verb"],
+["laugh","笑う","verb"],
+["lend","貸す","verb"],
+["lie","横になる/嘘をつく","verb"],
+["lift","持ち上げる","verb"],
+["manage","管理する","verb"],
+
+["measure","測る","verb"],
+["mention","言及する","verb"],
+["notice","気づく","verb"],
+["offer","提供する","verb"],
+["organize","整理する/企画する","verb"],
+["perform","実行する/演じる","verb"],
+["point","指さす","verb"],
+["prefer","好む","verb"],
+["prepare","準備する","verb"],
+["protect","守る","verb"],
+
+["provide","提供する","verb"],
+["raise","上げる/育てる","verb"],
+["realize","気づく/実現する","verb"],
+["recognize","認識する","verb"],
+["reduce","減らす","verb"],
+["refuse","断る","verb"],
+["relax","くつろぐ","verb"],
+["release","解放する/発売する","verb"],
+["remind","思い出させる","verb"],
+["reply","返信する","verb"],
+
+["require","要求する","verb"],
+["respect","尊敬する","verb"],
+["return","返す/戻る","verb"],
+["review","見直す/復習する","verb"],
+["share","共有する","verb"],
+["sign","署名する","verb"],
+["solve","解決する","verb"],
+["support","支える","verb"],
+["survive","生き残る","verb"],
+["trust","信頼する","verb"],
+
+["attack","攻撃する","verb"],
+["avoid","避ける","verb"],
+["balance","均衡を保つ","verb"],
+["behave","行動する","verb"],
+["blend","混ぜる","verb"],
+["block","塞ぐ/妨げる","verb"],
+["boil","沸かす","verb"],
+["book","予約する","verb"],
+["break","壊す","verb"],
+["broadcast","放送する","verb"],
+
+["calculate","計算する","verb"],
+["capture","捕らえる","verb"],
+["cause","引き起こす","verb"],
+["celebrate","祝う","verb"],
+["challenge","挑戦する","verb"],
+["charge","請求する/充電する","verb"],
+["chase","追いかける","verb"],
+["cheer","応援する","verb"],
+["claim","主張する","verb"],
+["climb","登る","verb"],
+
+["connect","つなぐ","verb"],
+["confirm","確認する","verb"],
+["confuse","混乱させる","verb"],
+["contribute","貢献する","verb"],
+["convince","納得させる","verb"],
+["crash","衝突する","verb"],
+["create","創造する","verb"],
+["criticize","批判する","verb"],
+["damage","損害を与える","verb"],
+["dance","踊る","verb"],
+
+["decorate","飾る","verb"],
+["defend","守る","verb"],
+["delay","遅らせる","verb"],
+["deliver","配達する","verb"],
+["depend","依存する","verb"],
+["design","デザインする","verb"],
+["detect","検出する","verb"],
+["disappear","消える","verb"],
+["divide","分ける","verb"],
+["doubt","疑う","verb"],
+
+["drag","引きずる","verb"],
+["escape","逃げる","verb"],
+["estimate","見積もる","verb"],
+["examine","調べる","verb"],
+["expand","拡大する","verb"],
+["expect","期待する","verb"],
+["experience","経験する","verb"],
+["fail","失敗する","verb"],
+["forbid","禁じる","verb"],
+["generate","生み出す","verb"],
+
+["grab","つかむ","verb"],
+["hide","隠す","verb"],
+["hire","雇う","verb"],
+["identify","識別する","verb"],
+["impress","感動させる","verb"],
+["include","含む","verb"],
+["install","インストールする","verb"],
+["interrupt","邪魔する","verb"],
+["knock","ノックする","verb"],
+["limit","制限する","verb"],
+
+["locate","位置を特定する","verb"],
+["match","一致する/合わせる","verb"],
+["mix","混ぜる","verb"],
+["notice","気づく","verb"],
+["object","反対する","verb"],
+["overcome","克服する","verb"],
+["pack","荷造りする","verb"],
+["perform","実行する/演じる","verb"],
+["persuade","説得する","verb"],
+["press","押す","verb"],
+
+["pretend","ふりをする","verb"],
+["prevent","防ぐ","verb"],
+["print","印刷する","verb"],
+["progress","進歩する","verb"],
+["punish","罰する","verb"],
+["realize","気づく","verb"],
+["relate","関係させる","verb"],
+["remove","取り除く","verb"],
+["repair","修理する","verb"],
+["replace","交換する","verb"],
+
+["reply","返事する","verb"],
+["rise","上がる/昇る","verb"],
+["rush","急ぐ","verb"],
+["satisfy","満足させる","verb"],
+["scream","叫ぶ","verb"],
+["search","探す","verb"],
+["select","選択する","verb"],
+["separate","分離する","verb"],
+["shake","振る/揺らす","verb"],
+["shine","輝く","verb"],
+
+["shout","叫ぶ","verb"],
+["shrink","縮む","verb"],
+["sign","署名する","verb"],
+["sink","沈む","verb"],
+["slide","滑る","verb"],
+["spill","こぼす","verb"],
+["spin","回転する","verb"],
+["spread","広げる","verb"],
+["succeed","成功する","verb"],
+["suffer","苦しむ","verb"],
+
+["suggest","提案する","verb"],
+["support","支援する","verb"],
+["surround","取り囲む","verb"],
+["suspect","疑う","verb"],
+["switch","切り替える","verb"],
+["taste","味わう","verb"],
+["tear","引き裂く","verb"],
+["thank","感謝する","verb"],
+["throw","投げる","verb"],
+["tie","結ぶ","verb"],
+
+["trade","取引する","verb"],
+["train","訓練する","verb"],
+["transfer","移す/乗り換える","verb"],
+["translate","翻訳する","verb"],
+["treat","扱う/治療する","verb"],
+["trust","信頼する","verb"],
+["twist","ねじる","verb"],
+["unite","団結させる","verb"],
+["update","更新する","verb"],
+["upgrade","グレードアップする","verb"],
+
+["upload","アップロードする","verb"],
+["use","使用する","verb"],
+["warn","警告する","verb"],
+["wipe","拭く","verb"],
+["wonder","不思議に思う","verb"],
+["work","機能する/働く","verb"],
+["worry","心配する","verb"],
+["wrap","包む","verb"],
+["yell","叫ぶ","verb"],
+["zoom","急上昇する/ズームする","verb"],
+
+["accurate","正確な","adj"],
+["alive","生きている","adj"],
+["amazing","驚くべき","adj"],
+["ancient","古代の","adj"],
+["appropriate","適切な","adj"],
+["available","利用可能な","adj"],
+["awake","目が覚めている","adj"],
+["basic","基本的な","adj"],
+["blank","空白の","adj"],
+["brave","勇敢な","adj"],
+
+["broad","広い","adj"],
+["calm","落ち着いた","adj"],
+["capable","有能な","adj"],
+["certain","確かな","adj"],
+["chemical","化学的な","adj"],
+["clever","賢い","adj"],
+["comfortable","快適な","adj"],
+["confident","自信のある","adj"],
+["convenient","便利な","adj"],
+["curious","好奇心旺盛な","adj"],
+
+["daily","毎日の","adj"],
+["delicious","おいしい","adj"],
+["detailed","詳細な","adj"],
+["different","異なる","adj"],
+["direct","直接の","adj"],
+["distant","遠い","adj"],
+["double","二重の","adj"],
+["downtown","中心街の","adj"],
+["dramatic","劇的な","adj"],
+["efficient","効率的な","adj"],
+
+["elegant","優雅な","adj"],
+["emotional","感情的な","adj"],
+["equal","平等な","adj"],
+["essential","不可欠な","adj"],
+["excellent","優れた","adj"],
+["excited","ワクワクした","adj"],
+["familiar","よく知られた","adj"],
+["fancy","高級な/おしゃれな","adj"],
+["favorite","お気に入りの","adj"],
+["federal","連邦の","adj"],
+
+["flat","平らな","adj"],
+["friendly","友好的な","adj"],
+["functional","機能的な","adj"],
+["global","世界的な","adj"],
+["golden","金の/貴重な","adj"],
+["grateful","感謝している","adj"],
+["hands-on","実践的な","adj"],
+["helpful","役に立つ","adj"],
+["huge","巨大な","adj"],
+["immediate","即時の","adj"],
+
+["important","重要な","adj"],
+["impossible","不可能な","adj"],
+["independent","独立した","adj"],
+["informal","カジュアルな","adj"],
+["initial","最初の","adj"],
+["inner","内側の","adj"],
+["intense","激しい","adj"],
+["jealous","嫉妬深い","adj"],
+["junior","年下の/下級の","adj"],
+["legal","合法の","adj"],
+
+["local","地元の","adj"],
+["lonely","孤独な","adj"],
+["lovely","愛らしい","adj"],
+["major","主要な","adj"],
+["minor","小さい/重要でない","adj"],
+["moral","道徳的な","adj"],
+["narrow","狭い","adj"],
+["natural","自然の","adj"],
+["nervous","緊張した","adj"],
+["normal","普通の","adj"],
+
+["obvious","明らかな","adj"],
+["official","公式の","adj"],
+["original","元の/独自の","adj"],
+["patient","忍耐強い","adj"],
+["perfect","完璧な","adj"],
+["personal","個人的な","adj"],
+["physical","身体的な","adj"],
+["positive","前向きな","adj"],
+["practical","実用的な","adj"],
+["private","私的な","adj"],
+
+["professional","専門的な","adj"],
+["public","公共の","adj"],
+["rapid","素早い","adj"],
+["rare","珍しい","adj"],
+["reasonable","妥当な","adj"],
+["recent","最近の","adj"],
+["regular","通常の","adj"],
+["reliable","信頼できる","adj"],
+["remote","遠隔の","adj"],
+["rough","粗い/大まかな","adj"],
+
+["rude","失礼な","adj"],
+["satisfied","満足した","adj"],
+["separate","別々の","adj"],
+["severe","厳しい","adj"],
+["sharp","鋭い","adj"],
+["shy","内気な","adj"],
+["silent","静かな","adj"],
+["silly","馬鹿げた","adj"],
+["similar","似ている","adj"],
+["solid","固体の/しっかりした","adj"],
+
+["active","活動的な","adj"],
+["actual","実際の","adj"],
+["additional","追加の","adj"],
+["affordable","手頃な価格の","adj"],
+["agreeable","感じの良い","adj"],
+["ambitious","野心的な","adj"],
+["annoying","迷惑な","adj"],
+["annual","毎年の","adj"],
+["artificial","人工的な","adj"],
+["automatic","自動的な","adj"],
+
+["average","平均的な","adj"],
+["aware","気づいている","adj"],
+["awful","ひどい","adj"],
+["balanced","バランスの取れた","adj"],
+["beneficial","有益な","adj"],
+["bitter","苦い","adj"],
+["blind","盲目の","adj"],
+["bold","大胆な","adj"],
+["boring","退屈な","adj"],
+["brilliant","輝かしい/天才的な","adj"],
+
+["capable","能力のある","adj"],
+["casual","普段着の/気軽な","adj"],
+["charming","魅力的な","adj"],
+["classic","古典的な","adj"],
+["comfortable","心地よい","adj"],
+["complicated","複雑な","adj"],
+["confusing","紛らわしい","adj"],
+["consistent","一貫した","adj"],
+["constant","絶え間ない","adj"],
+["content","満足している","adj"],
+
+["creative","創造的な","adj"],
+["crowded","混雑した","adj"],
+["crucial","極めて重要な","adj"],
+["cute","可愛い","adj"],
+["dangerous","危険な","adj"],
+["decent","まともな","adj"],
+["delicate","繊細な","adj"],
+["dependent","依存している","adj"],
+["desperate","必死の","adj"],
+["determined","決意した","adj"],
+
+["different","様々な/異なる","adj"],
+["direct","直接の","adj"],
+["dirty","汚れた","adj"],
+["disappointed","失望した","adj"],
+["distinct","明確に異なる","adj"],
+["domestic","家庭の/国内の","adj"],
+["dramatic","劇的な","adj"],
+["dry","乾いた","adj"],
+["dull","退屈な/鈍い","adj"],
+["eager","熱心な","adj"],
+
+["economic","経済の","adj"],
+["educational","教育的な","adj"],
+["embarrassed","恥ずかしい","adj"],
+["environmental","環境の","adj"],
+["essential","基本的な/必要不可欠な","adj"],
+["everyday","日常の","adj"],
+["exact","正確な","adj"],
+["expensive","高価な","adj"],
+["fancy","豪華な/派手な","adj"],
+["fashionable","流行の","adj"],
+
+["financial","財政的な","adj"],
+["firm","固い","adj"],
+["fit","健康な/ぴったりの","adj"],
+["flexible","柔軟な","adj"],
+["foolish","愚かな","adj"],
+["formal","正式な/フォーマルな","adj"],
+["fortunate","幸運な","adj"],
+["fragile","壊れやすい","adj"],
+["fresh","新鮮な","adj"],
+["friendly","親しみやすい","adj"],
+
+["frozen","凍った","adj"],
+["generous","寛大な","adj"],
+["gentle","優しい","adj"],
+["giant","巨大な","adj"],
+["glad","嬉しい","adj"],
+["grumpy","不機嫌な","adj"],
+["harmful","有害な","adj"],
+["harsh","厳しい/過酷な","adj"],
+["helpful","助けになる","adj"],
+["honest","正直な","adj"],
+
+["huge","巨大な","adj"],
+["ideal","理想的な","adj"],
+["impressive","印象的な","adj"],
+["incredible","信じられない","adj"],
+["indoor","屋内の","adj"],
+["innocent","無実の/無邪気な","adj"],
+["intelligent","知的な","adj"],
+["jealous","うらやましい/嫉妬深い","adj"],
+["joyful","喜ばしい","adj"],
+["lively","活発な","adj"],
+
+["absolutely","完全に","adv"],
+["accidentally","偶然に","adv"],
+["accordingly","それに応じて","adv"],
+["accurately","正確に","adv"],
+["actively","積極的に","adv"],
+["aloud","声に出して","adv"],
+["approximately","およそ","adv"],
+["automatically","自動的に","adv"],
+["badly","ひどく","adv"],
+["barefoot","裸足で","adv"],
+
+["boldly","大胆に","adv"],
+["briefly","手短に","adv"],
+["calmly","落ち着いて","adv"],
+["carefully","慎重に","adv"],
+["casually","気軽に","adv"],
+["certainly","確かに","adv"],
+["cheaply","安く","adv"],
+["clearly","明確に","adv"],
+["closely","密接に/注意深く","adv"],
+["comfortably","快適に","adv"],
+
+["commonly","一般的に","adv"],
+["completely","完全に","adv"],
+["constantly","絶えず","adv"],
+["correctly","正しく","adv"],
+["crazily","狂ったように","adv"],
+["daily","毎日","adv"],
+["deeply","深く","adv"],
+["deliberately","意図的に","adv"],
+["directly","直接","adv"],
+["distinctly","はっきりと","adv"],
+
+["dramatically","劇的に","adv"],
+["eagerly","熱心に","adv"],
+["economically","経済的に","adv"],
+["effectively","効果的に","adv"],
+["efficiently","効率的に","adv"],
+["emotionally","感情的に","adv"],
+["endlessly","終わりなく","adv"],
+["entirely","完全に","adv"],
+["equally","同等に","adv"],
+["especially","特に","adv"],
+
+["eventually","最終的に","adv"],
+["exactly","ちょうど/正確に","adv"],
+["excessively","過度に","adv"],
+["explicitly","明確に","adv"],
+["externally","外部的に","adv"],
+["fairly","公正に","adv"],
+["faithfully","忠実に","adv"],
+["famously","有名に","adv"],
+["farther","より遠くに","adv"],
+["firmly","しっかりと","adv"],
+
+["fluently","流暢に","adv"],
+["formally","正式に","adv"],
+["frankly","率直に","adv"],
+["freely","自由に","adv"],
+["gently","優しく","adv"],
+["gradually","徐々に","adv"],
+["happily","幸せそうに","adv"],
+["heavily","重く/激しく","adv"],
+["highly","非常に","adv"],
+["honestly","正直に","adv"],
+
+["hopefully","願わくば","adv"],
+["immediately","すぐに","adv"],
+["incredibly","信じられないほど","adv"],
+["independently","独立して","adv"],
+["indoors","屋内で","adv"],
+["initially","最初は","adv"],
+["instantly","即座に","adv"],
+["intentionally","意図的に","adv"],
+["internally","内部的に","adv"],
+["jointly","共同で","adv"],
+
+["kindly","親切に","adv"],
+["largely","主に","adv"],
+["lately","最近","adv"],
+["legally","合法的に","adv"],
+["lightly","軽く","adv"],
+["literally","文字通り","adv"],
+["locally","地元で","adv"],
+["loosely","ゆるく","adv"],
+["loudly","大声で","adv"],
+["mainly","主に","adv"],
+
+["mechanically","機械的に","adv"],
+["mentally","精神的に","adv"],
+["naturally","自然に","adv"],
+["neatly","きちんと","adv"],
+["officially","正式に","adv"],
+["openly","率直に","adv"],
+["partly","部分的に","adv"],
+["perfectly","完璧に","adv"],
+["personally","個人的に","adv"],
+["plainly","はっきりと","adv"],
+
+["politely","礼儀正しく","adv"],
+["poorly","不十分に/下手に","adv"],
+["precisely","正確に","adv"],
+["privately","個人的に","adv"],
+["rapidly","素早く","adv"],
+["roughly","大まかに","adv"],
+["safely","安全に","adv"],
+["sharply","鋭く/急激に","adv"],
+["smoothly","スムーズに","adv"],
+["steadily","着実に","adv"],
+
+
+    //  ←ここにこんたくんの名詞100・形容詞100全部続く！
+  ];
+  /* ------------------------------------------- */
+
+  const display = document.getElementById("display");
+  const sub = document.getElementById("sub");
+  const status = document.getElementById("status");
+
+  const startBtn = document.getElementById("startBtn");
+  const pauseBtn = document.getElementById("pauseBtn");
+  const nextBtn  = document.getElementById("nextBtn");
+  const resetBtn = document.getElementById("resetBtn");
+  const loadBtn  = document.getElementById("loadBtn");
+
+  const intervalInput = document.getElementById("intervalInput");
+  const orderSelect = document.getElementById("orderSelect");
+  const modeSelect = document.getElementById("modeSelect");
+  const listArea = document.getElementById("listArea");
+
+  const posBtns = Array.from(document.querySelectorAll(".posbtn"));
+
+  let activePos = "all";
+  let idx = 0;
+  let showingWord = true;
+  let running = false;
+  let timer = null;
+
+  let baseDeck = [];
+  let deck = [];
+
+  /* ---- テキストエリアへ同期 ---- */
+  function syncAreaFromPairs(){
+    listArea.value = pairs
+      .map(p => `${p[0]}\t${p[1]}\t${p[2]}`)
+      .join("\n");
+  }
+  syncAreaFromPairs();
+
+  /* ---- 品詞フィルタ ---- */
+  function applyFilter(){
+    if(activePos === "all"){
+      deck = baseDeck.slice();
+    } else {
+      deck = baseDeck.filter(p => p[2] === activePos);
+    }
+    idx = 0;
+    showingWord = true;
+  }
+
+  /* ---- セットシャッフル安全版 ---- */
+  function safeShuffle(array){
+    for(let i = array.length - 1; i > 0; i--){
+      const j = Math.floor(Math.random() * (i + 1));
+      [array[i], array[j]] = [array[j], array[i]];
+    }
+  }
+
+  /* ---- デッキ構築 ---- */
+  function buildDeck(){
+    baseDeck = pairs.slice();
+    applyFilter();
+
+    const order = orderSelect.value;
+
+    if(order === "shuffle"){
+      safeShuffle(deck);  // セット単位で安全にシャッフル
+    }
+
+    if(order === "random"){
+      safeShuffle(deck);  // セット破綻しないよう shuffle と等価処理
+    }
+  }
+
+  /* ---- 現在のペア取得 ---- */
+  function getCurrentPair(){
+    if(deck.length === 0) return ["(no words)", "", activePos];
+    return deck[idx % deck.length];
+  }
+
+  /* ---- 描画 ---- */
+  function render(){
+    const [w, m] = getCurrentPair();
+    const mode = modeSelect.value;
+
+    if(mode === "wordonly"){
+      display.textContent = w;
+      sub.textContent = "";
+      return;
+    }
+    if(mode === "meaningonly"){
+      display.textContent = m;
+      sub.textContent = "";
+      return;
+    }
+
+    if(showingWord){
+      display.textContent = w;
+      sub.textContent = "";
+    } else {
+      display.textContent = m;
+      sub.textContent = w;
+    }
+  }
+
+  /* ---- tick：1秒ごとの動き ---- */
+  function tick(){
+    const mode = modeSelect.value;
+
+    if(mode === "flip"){
+      showingWord = !showingWord;
+      if(showingWord) idx++;
+    } else {
+      idx++;
+    }
+
+    render();
+    status.textContent = `Running | POS=${activePos} | ${deck.length ? (idx % deck.length + 1) : 0}/${deck.length}`;
+  }
+
+  /* ---- Start ---- */
+  function start(){
+    if(running) return;
+    running = true;
+    buildDeck();
+    render();
+
+    const interval = Math.max(200, Number(intervalInput.value) || 1000);
+    timer = setInterval(tick, interval);
+  }
+
+  /* ---- Pause ---- */
+  function pause(){
+    if(timer) clearInterval(timer);
+    timer = null;
+    running = false;
+    status.textContent = "Paused";
+  }
+
+  /* ---- Next ---- */
+  function next(){
+    showingWord = true;
+    idx++;
+    render();
+  }
+
+  /* ---- Reset ---- */
+  function reset(){
+    pause();
+    idx = 0;
+    showingWord = true;
+    buildDeck();
+    render();
+    status.textContent = "Stopped";
+  }
+
+  /* ---- Load list from textarea ---- */
+  function loadList(){
+    const lines = listArea.value.trim().split(/\r?\n/);
+
+    const next = [];
+    for(const line of lines){
+      const parts = line.split(/\t|,/);
+      if(parts.length >= 2){
+        next.push([parts[0].trim(), parts[1].trim(), (parts[2]||"other").trim()]);
+      }
+    }
+    pairs = next;
+    reset();
+  }
+
+  /* ---- 品詞ボタン ---- */
+  posBtns.forEach(btn => {
+    btn.onclick = () => {
+      posBtns.forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      activePos = btn.dataset.pos;
+
+      buildDeck();
+      render();
+    };
+  });
+
+  /* ---- イベント登録 ---- */
+  startBtn.onclick = start;
+  pauseBtn.onclick = pause;
+  nextBtn.onclick = next;
+  resetBtn.onclick = reset;
+  loadBtn.onclick = loadList;
+
+  intervalInput.onchange = () => { if(running){ pause(); start(); } };
+  orderSelect.onchange = reset;
+  modeSelect.onchange = () => { showingWord = true; render(); };
+
+})();
+</script>
+
+</body>
+</html>
